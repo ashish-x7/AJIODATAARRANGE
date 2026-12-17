@@ -6177,14 +6177,10 @@ function doPost(e) {
     function updateSepModalSelectionUI() {
         const count = selectedSepModalIds.size;
         const hCount = document.getElementById('modalSepHeaderSelectedCount');
-        const fCount = document.getElementById('modalSepFooterSelectedCount');
         if (hCount) hCount.textContent = count;
-        if (fCount) fCount.textContent = count;
 
         const hBtn = document.getElementById('modalSepHeaderDeleteSelectedBtn');
-        const fBtn = document.getElementById('modalSepFooterDeleteSelectedBtn');
         if (hBtn) hBtn.style.display = count > 0 ? 'inline-flex' : 'none';
-        if (fBtn) fBtn.style.display = count > 0 ? 'inline-flex' : 'none';
 
         const chkAll = document.getElementById('modalSepSelectAllCheckbox');
         if (chkAll) {
@@ -6536,9 +6532,6 @@ function doPost(e) {
 
     const modalSepHeaderDeleteSelectedBtn = document.getElementById('modalSepHeaderDeleteSelectedBtn');
     if (modalSepHeaderDeleteSelectedBtn) modalSepHeaderDeleteSelectedBtn.addEventListener('click', deleteSelectedSepFiles);
-
-    const modalSepFooterDeleteSelectedBtn = document.getElementById('modalSepFooterDeleteSelectedBtn');
-    if (modalSepFooterDeleteSelectedBtn) modalSepFooterDeleteSelectedBtn.addEventListener('click', deleteSelectedSepFiles);
 
     const sepFullscreenModal = document.getElementById('sepFullscreenModal');
     if (sepFullscreenModal) {
@@ -8118,7 +8111,6 @@ function doPost(e) {
     const modalFooterCloseBtn = document.getElementById('modalFooterCloseBtn');
     const modalFooterDownloadBtn = document.getElementById('modalFooterDownloadBtn');
     const modalHeaderDeleteSelectedBtn = document.getElementById('modalHeaderDeleteSelectedBtn');
-    const modalFooterDeleteSelectedBtn = document.getElementById('modalFooterDeleteSelectedBtn');
     const modalRenSelectAllCheckbox = document.getElementById('modalRenSelectAllCheckbox');
 
     let selectedRenModalIds = new Set();
@@ -8127,15 +8119,10 @@ function doPost(e) {
     function updateRenModalSelectionUI() {
         const count = selectedRenModalIds.size;
         const headerCountEl = document.getElementById('modalHeaderSelectedCount');
-        const footerCountEl = document.getElementById('modalFooterSelectedCount');
         if (headerCountEl) headerCountEl.textContent = count;
-        if (footerCountEl) footerCountEl.textContent = count;
 
         if (modalHeaderDeleteSelectedBtn) {
             modalHeaderDeleteSelectedBtn.style.display = count > 0 ? 'inline-flex' : 'none';
-        }
-        if (modalFooterDeleteSelectedBtn) {
-            modalFooterDeleteSelectedBtn.style.display = count > 0 ? 'inline-flex' : 'none';
         }
 
         if (modalRenSelectAllCheckbox) {
@@ -8236,7 +8223,6 @@ function doPost(e) {
     }
 
     if (modalHeaderDeleteSelectedBtn) modalHeaderDeleteSelectedBtn.addEventListener('click', deleteSelectedRenamedFiles);
-    if (modalFooterDeleteSelectedBtn) modalFooterDeleteSelectedBtn.addEventListener('click', deleteSelectedRenamedFiles);
 
     if (modalDownloadAllZipBtn) modalDownloadAllZipBtn.addEventListener('click', () => downloadRenZip('all'));
     if (modalFooterDownloadBtn) modalFooterDownloadBtn.addEventListener('click', () => downloadRenZip('all'));
@@ -9279,14 +9265,10 @@ function doPost(e) {
     function updateGmModalSelectionUI() {
         const count = selectedGmModalIds.size;
         const hCount = document.getElementById('modalGmHeaderSelectedCount');
-        const fCount = document.getElementById('modalGmFooterSelectedCount');
         if (hCount) hCount.textContent = count;
-        if (fCount) fCount.textContent = count;
 
         const hBtn = document.getElementById('modalGmHeaderDeleteSelectedBtn');
-        const fBtn = document.getElementById('modalGmFooterDeleteSelectedBtn');
         if (hBtn) hBtn.style.display = count > 0 ? 'inline-flex' : 'none';
-        if (fBtn) fBtn.style.display = count > 0 ? 'inline-flex' : 'none';
 
         const chkAll = document.getElementById('modalGmSelectAllCheckbox');
         if (chkAll) {
@@ -9548,9 +9530,6 @@ function doPost(e) {
 
     const modalGmHeaderDeleteSelectedBtn = document.getElementById('modalGmHeaderDeleteSelectedBtn');
     if (modalGmHeaderDeleteSelectedBtn) modalGmHeaderDeleteSelectedBtn.addEventListener('click', deleteSelectedMergedFiles);
-
-    const modalGmFooterDeleteSelectedBtn = document.getElementById('modalGmFooterDeleteSelectedBtn');
-    if (modalGmFooterDeleteSelectedBtn) modalGmFooterDeleteSelectedBtn.addEventListener('click', deleteSelectedMergedFiles);
 
     const modalGmHeaderMoveToFolderBtn = document.getElementById('modalGmHeaderMoveToFolderBtn');
     if (modalGmHeaderMoveToFolderBtn) modalGmHeaderMoveToFolderBtn.addEventListener('click', () => {
