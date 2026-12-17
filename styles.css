@@ -53,19 +53,20 @@ body {
     left: 0;
     width: 100%;
     height: 100%;
-    backdrop-filter: blur(100px);
-    -webkit-backdrop-filter: blur(100px);
+    background:
+        radial-gradient(circle at 12% 15%, rgba(123, 44, 191, 0.08), transparent 45%),
+        radial-gradient(circle at 88% 85%, rgba(0, 150, 199, 0.08), transparent 45%);
     z-index: -1;
+    pointer-events: none;
 }
 
 .glow-sphere {
     position: fixed;
     border-radius: 50%;
-    filter: blur(80px);
     z-index: -2;
-    opacity: 0.22;
+    opacity: 0.16;
     pointer-events: none;
-    animation: pulse 8s infinite alternate;
+    will-change: transform;
 }
 
 .glow-1 {
@@ -167,16 +168,14 @@ body {
 
 /* Panels */
 .panel {
-    background: var(--panel-bg);
+    background: rgba(255, 255, 255, 0.92);
     border: 1px solid var(--border-color);
     border-radius: 20px;
     padding: 1.75rem;
-    backdrop-filter: blur(20px);
-    -webkit-backdrop-filter: blur(20px);
     display: flex;
     flex-direction: column;
     gap: 1.5rem;
-    box-shadow: 0 15px 35px rgba(15, 23, 42, 0.06);
+    box-shadow: 0 10px 28px rgba(15, 23, 42, 0.05);
     position: relative;
     overflow: hidden;
 }
@@ -236,7 +235,7 @@ body {
     position: relative;
 }
 
-.dropzone:hover, .dropzone.dragover {
+.dropzone:hover, .dropzone.dragover, .dropzone.drag-over {
     border-color: var(--color-primary);
     background: rgba(123, 44, 191, 0.04);
     box-shadow: 0 0 25px rgba(123, 44, 191, 0.08);
@@ -250,6 +249,12 @@ body {
     height: 100%;
     opacity: 0;
     cursor: pointer;
+    z-index: 1;
+}
+
+.dropzone-actions {
+    position: relative;
+    z-index: 2;
 }
 
 .dropzone-content {
@@ -1510,7 +1515,7 @@ input:checked + .slider:before {
     display: flex;
     justify-content: center;
     align-items: center;
-    z-index: 9999;
+    z-index: 1000005;
     animation: fadeIn 0.2s ease forwards;
 }
 
@@ -3180,4 +3185,46 @@ input:checked + .slider:before {
     overflow: hidden;
     text-overflow: ellipsis;
 }
+
+/* ==========================================================================
+   TOAST NOTIFICATION CONTAINER
+   ========================================================================== */
+#toast-container {
+    position: fixed;
+    bottom: 20px;
+    right: 20px;
+    z-index: 10000010;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    pointer-events: none;
+}
+
+.app-toast {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 0.7rem 1rem;
+    border-radius: 10px;
+    background: #1e293b;
+    color: #ffffff;
+    font-size: 0.82rem;
+    font-weight: 600;
+    box-shadow: 0 10px 25px rgba(15, 23, 42, 0.22);
+    pointer-events: auto;
+    opacity: 0;
+    transform: translateY(10px);
+    transition: opacity 0.2s ease, transform 0.2s ease;
+    max-width: 360px;
+}
+
+.app-toast.show {
+    opacity: 1;
+    transform: translateY(0);
+}
+
+.app-toast.toast-success { background: #059669; }
+.app-toast.toast-warning { background: #d97706; }
+.app-toast.toast-danger, .app-toast.toast-error { background: #dc2626; }
+.app-toast.toast-info { background: #4f46e5; }
 

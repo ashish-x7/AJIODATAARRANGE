@@ -204,6 +204,66 @@ document.addEventListener('DOMContentLoaded', () => {
     };
 
     /* ==========================================================================
+       SHARED PERFORMANCE, SAFETY & TOAST HELPERS
+       ========================================================================== */
+    function yieldToUI() {
+        return new Promise(resolve => setTimeout(resolve, 0));
+    }
+
+    function debounce(fn, delay = 150) {
+        let timer = null;
+        return function(...args) {
+            clearTimeout(timer);
+            timer = setTimeout(() => fn.apply(this, args), delay);
+        };
+    }
+
+    function escapeHtml(str) {
+        return String(str === undefined || str === null ? '' : str)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+
+    function escapeRegex(str) {
+        return String(str || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    }
+
+    function showToast(message, type = 'info', duration = 3000) {
+        let container = document.getElementById('toast-container');
+        if (!container) {
+            container = document.createElement('div');
+            container.id = 'toast-container';
+            document.body.appendChild(container);
+        }
+        const toast = document.createElement('div');
+        toast.className = `app-toast toast-${type}`;
+        const iconMap = {
+            success: 'fa-circle-check',
+            warning: 'fa-triangle-exclamation',
+            danger: 'fa-circle-xmark',
+            error: 'fa-circle-xmark',
+            info: 'fa-circle-info'
+        };
+        const icon = document.createElement('i');
+        icon.className = `fa-solid ${iconMap[type] || iconMap.info}`;
+        const span = document.createElement('span');
+        span.innerText = String(message || '');
+        toast.appendChild(icon);
+        toast.appendChild(span);
+        container.appendChild(toast);
+
+        requestAnimationFrame(() => toast.classList.add('show'));
+        setTimeout(() => {
+            toast.classList.remove('show');
+            setTimeout(() => toast.remove(), 220);
+        }, duration);
+    }
+    window.showToast = showToast;
+
+    /* ==========================================================================
        PERSISTENT TAB SESSIONS (1-HOUR AUTO-EXPIRY VIA INDEXEDDB)
        ========================================================================== */
     const SESSION_DB_NAME = 'AjioDataArrangeStorage_v1';
@@ -856,8 +916,9 @@ document.addEventListener('DOMContentLoaded', () => {
     function normalizeVendorCode(code) {
         if (!code) return "";
         let clean = String(code).trim();
-        // Check for AJ27S or state+S prefix (e.g. AJ27SJ02 -> J02, AJ27SJ22 -> J22, AJ27S2 -> 2, AJ27SAJ2 -> AJ2)
-        const ajPrefixMatch = clean.match(/^(?:AJ\d{2}S|[A-Z]{2}\d{2}S|S)(.+)$/i);
+        // Check for AJ27S / state+S prefix (e.g. AJ27SJ02 -> J02, AJ27SJ22 -> J22, AJ27S2 -> 2, AJ27SAJ2 -> AJ2)
+        // Also handle short SJ02 / S02 / S2 / SJ22 / S22 forms without stripping leading 'S' from normal words like SURAT/SALE
+        const ajPrefixMatch = clean.match(/^(?:AJ\d{2}S|[A-Z]{2}\d{2}S)(.+)$/i) || clean.match(/^S(J?0?2|J?22)$/i);
         if (ajPrefixMatch) {
             clean = ajPrefixMatch[1].trim();
         }
@@ -875,12 +936,14 @@ document.addEventListener('DOMContentLoaded', () => {
             return "AJ" + num;
         }
         // If it starts with 2-, 02-, J02-, J2-, AJ2-, AJ02-
-        if (/^(?:AJ0?2|J0?2|0?2)(-.*)$/i.test(clean)) {
-            return "AJ2" + RegExp.$1;
+        const m2 = clean.match(/^(?:AJ0?2|J0?2|0?2)(-.*)$/i);
+        if (m2) {
+            return "AJ2" + m2[1];
         }
         // If it starts with 22-, J22-, AJ22-
-        if (/^(?:AJ22|J22|22)(-.*)$/i.test(clean)) {
-            return "AJ22" + RegExp.$1;
+        const m22 = clean.match(/^(?:AJ22|J22|22)(-.*)$/i);
+        if (m22) {
+            return "AJ22" + m22[1];
         }
         // Match against vendorParties if available
         if (typeof vendorParties !== "undefined" && Array.isArray(vendorParties) && vendorParties.length > 0) {
@@ -928,7 +991,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (!item || !item.code) continue;
                 const codeStr = String(item.code).trim();
                 if (!codeStr) continue;
-                const reg = new RegExp(`(?:^|\\b|-|_)${codeStr}(?:-|\\b|_|\\.|$)`, 'i');
+                const reg = new RegExp(`(?:^|\\b|-|_)${escapeRegex(codeStr)}(?:-|\\b|_|\\.|$)`, 'i');
                 if (reg.test(cleanName)) {
                     return normalizeVendorCode(codeStr);
                 }
@@ -936,7 +999,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         // 5. Fallback check: try to find any word in the filename that matches vendor codes
-        const words = cleanName.split(/[-_\\s.]+/);
+        const words = cleanName.split(/[-_\s.]+/);
         for (const word of words) {
             if (/^(101|AJ2|AJ22|2|22|02|J2|J22|J02|AJ02)$/i.test(word)) {
                 return normalizeVendorCode(word);
@@ -953,7 +1016,7 @@ document.addEventListener('DOMContentLoaded', () => {
         for (let i = 0; i < files.length; i++) {
             const file = files[i];
             const ext = file.name.split('.').pop().toLowerCase();
-            const relPath = file.webkitRelativePath || file.name;
+            const relPath = file.fullPath || file.webkitRelativePath || file.name;
 
             if (validExtensions.includes(ext)) {
                 // Prevent duplicate files by path
@@ -992,15 +1055,15 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
     if (browseFolderBtn && folderInput) {
-        browseFolderBtn.addEventListener('click', (e) => {
+        folderInput.addEventListener('click', (e) => {
             e.stopPropagation();
             folderInput.click();
         });
     }
 
-    if (fileInput) fileInput.addEventListener('change', (e) => handleFiles(e.target.files));
-    if (zipInput) zipInput.addEventListener('change', (e) => handleFiles(e.target.files));
-    if (folderInput) folderInput.addEventListener('change', (e) => handleFiles(e.target.files));
+    if (fileInput) fileInput.addEventListener('change', (e) => { handleFiles(e.target.files); e.target.value = ''; });
+    if (zipInput) zipInput.addEventListener('change', (e) => { handleFiles(e.target.files); e.target.value = ''; });
+    if (folderInput) folderInput.addEventListener('change', (e) => { handleFiles(e.target.files); e.target.value = ''; });
 
     // Drag and Drop Events
     if (dropzone) {
@@ -1307,9 +1370,9 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     if (procSearchInput) {
-        procSearchInput.addEventListener('input', (e) => {
+        procSearchInput.addEventListener('input', debounce((e) => {
             renderProcFilesTable(e.target.value);
-        });
+        }, 120));
     }
 
     if (downloadAllBtn) {
@@ -1472,6 +1535,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
                 if (isNewLogic) {
                 for (const [partyName, files] of partyGroups.entries()) {
+                    try {
+                    await yieldToUI();
                     log(`Processing Party Group: [${partyName}] (${files.length} files)...`, 'process');
 
                     // Classify files in this group
@@ -1677,12 +1742,6 @@ document.addEventListener('DOMContentLoaded', () => {
                         totalOrdersCount += odRowCount;
                         totalOdFilesCount++;
 
-                        // Sum Total Value
-                        for (let r = 1; r < odAoa.length; r++) {
-                            const val = Number(odAoa[r][38]) || 0; // Col AM
-                            totalCalculatedValue += val;
-                        }
-
                         // STEP 6: Extrapolate Invoice Range Strictly from OD File Column F (Index 5)
                         const rangeDict = {};
                         const rangeRegex = /([A-Za-z0-9]+)-(\d+)/;
@@ -1719,8 +1778,13 @@ document.addEventListener('DOMContentLoaded', () => {
                         let generatedRange = "N/A";
                         for (const key of Object.keys(rangeDict)) {
                             const nums = rangeDict[key];
-                            const minN = Math.min(...nums);
-                            const maxN = Math.max(...nums);
+                            if (!nums || nums.length === 0) continue;
+                            let minN = nums[0];
+                            let maxN = nums[0];
+                            for (let k = 1; k < nums.length; k++) {
+                                if (nums[k] < minN) minN = nums[k];
+                                if (nums[k] > maxN) maxN = nums[k];
+                            }
                             generatedRange = `${key}-${minN}-${maxN}`;
                             invoicePrefix = key;
                             minNum = minN;
@@ -1878,6 +1942,10 @@ document.addEventListener('DOMContentLoaded', () => {
                             });
                             log(`[${partyName}] Generated ${gstFilename} with ${gstRows.length - 1} records.`, 'warning');
                         }
+                    } catch (partyErr) {
+                        console.error(`[New Logic] Party [${partyName}] failed:`, partyErr);
+                        log(`Party [${partyName}] failed: ${partyErr.message}`, 'error');
+                    }
                 }
 
                 if (stepConvert) {
@@ -2306,8 +2374,13 @@ document.addEventListener('DOMContentLoaded', () => {
                             let invoicePrefix = "";
                             for (const key of Object.keys(rangeDict)) {
                                 const nums = rangeDict[key];
-                                const minNum = Math.min(...nums);
-                                const maxNum = Math.max(...nums);
+                                if (!nums || nums.length === 0) continue;
+                                let minNum = nums[0];
+                                let maxNum = nums[0];
+                                for (let k = 1; k < nums.length; k++) {
+                                    if (nums[k] < minNum) minNum = nums[k];
+                                    if (nums[k] > maxNum) maxNum = nums[k];
+                                }
                                 const rangeStr = `${key}-${minNum}-${maxNum}`;
                                 ranges.push(rangeStr);
                                 lastRangeStr = rangeStr;
@@ -3070,6 +3143,7 @@ function jsonResponse(data) {
         input.addEventListener('change', (e) => {
             if (e.target.files.length > 0) {
                 callback(e.target.files[0]);
+                e.target.value = '';
             }
         });
 
@@ -4795,19 +4869,8 @@ function jsonResponse(data) {
     }
 
     /* ==========================================================================
-       UTILITIES & DOWNLOAD TRIGGER
+       VENDOR DATA MANAGEMENT
        ========================================================================== */
-    function triggerDownload(blob, filename) {
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = filename;
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        URL.revokeObjectURL(url);
-    }
-
     let vendorParties = [];
     try {
         const savedParties = localStorage.getItem('cachedVendorParties');
@@ -4833,51 +4896,6 @@ function jsonResponse(data) {
     const inlineAddVendorCard = document.getElementById('inlineAddVendorCard');
     const cancelAddVendorBtn = document.getElementById('cancelAddVendorBtn');
     let editingCode = null;
-
-    // Custom Centered Alert Modal System
-    function showCustomAlert(message, type = 'success') {
-        const overlay = document.createElement('div');
-        overlay.className = 'modal-overlay';
-        overlay.style.zIndex = '99999';
-        
-        const card = document.createElement('div');
-        card.className = 'modal-card';
-        card.style.textAlign = 'center';
-        card.style.padding = '2rem';
-        
-        let iconClass = 'fa-solid fa-circle-check';
-        let iconColor = 'var(--color-success)';
-        let title = 'Success';
-        
-        if (type === 'error') {
-            iconClass = 'fa-solid fa-circle-exclamation';
-            iconColor = 'var(--color-error)';
-            title = 'Error';
-        } else if (type === 'info') {
-            iconClass = 'fa-solid fa-circle-info';
-            iconColor = 'var(--color-secondary)';
-            title = 'Information';
-        }
-        
-        card.innerHTML = `
-            <div style="display: flex; flex-direction: column; align-items: center; gap: 1rem;">
-                <i class="${iconClass}" style="font-size: 3rem; color: ${iconColor};"></i>
-                <h3 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 1.25rem;">${title}</h3>
-                <p style="margin: 0.5rem 0 1.25rem 0; font-size: 0.85rem; color: var(--text-secondary); line-height: 1.5; text-align: center;">${message}</p>
-                <button class="btn btn-success close-alert-btn" style="padding: 0.5rem 1.5rem; font-size: 0.85rem; border-radius: 8px; font-weight: 600;">OK</button>
-            </div>
-        `;
-        
-        overlay.appendChild(card);
-        document.body.appendChild(overlay);
-        
-        const closeBtn = card.querySelector('.close-alert-btn');
-        closeBtn.focus();
-        
-        closeBtn.addEventListener('click', () => {
-            overlay.remove();
-        });
-    }
 
     // Vendor Logger Utility
     function vendorLog(message, type = 'info') {
@@ -5091,17 +5109,19 @@ function doPost(e) {
             </thead>
             <tbody>
                 ${list.map(vendor => {
+                    const safeCode = escapeHtml(vendor.code);
+                    const safeName = escapeHtml(vendor.name);
                     if (editingCode === vendor.code) {
                         return `
                             <tr class="editing-row" style="background: rgba(123, 44, 191, 0.03);">
                                 <td>
-                                    <input type="text" class="edit-input edit-code-input" value="${vendor.code}" style="font-weight: 700; color: var(--color-primary); height: 30px; padding: 0.2rem 0.4rem;">
+                                    <input type="text" class="edit-input edit-code-input" value="${safeCode}" style="font-weight: 700; color: var(--color-primary); height: 30px; padding: 0.2rem 0.4rem;">
                                 </td>
                                 <td>
-                                    <input type="text" class="edit-input edit-name-input" value="${vendor.name}" style="height: 30px; padding: 0.2rem 0.4rem;">
+                                    <input type="text" class="edit-input edit-name-input" value="${safeName}" style="height: 30px; padding: 0.2rem 0.4rem;">
                                 </td>
                                 <td style="text-align: center;">
-                                    <button class="btn btn-save-row text-btn" data-old-code="${vendor.code}" title="Save changes" style="padding: 0.25rem 0.5rem; margin-right: 0.5rem;">
+                                    <button class="btn btn-save-row text-btn" data-old-code="${safeCode}" title="Save changes" style="padding: 0.25rem 0.5rem; margin-right: 0.5rem;">
                                         <i class="fa-solid fa-check"></i> Save
                                     </button>
                                     <button class="btn btn-cancel-row text-btn" title="Cancel editing" style="padding: 0.25rem 0.5rem; color: var(--text-muted);">
@@ -5113,13 +5133,13 @@ function doPost(e) {
                     } else {
                         return `
                             <tr>
-                                <td style="font-weight: 700; color: var(--color-primary);">${vendor.code}</td>
-                                <td>${vendor.name}</td>
+                                <td style="font-weight: 700; color: var(--color-primary);">${safeCode}</td>
+                                <td>${safeName}</td>
                                 <td style="text-align: center;">
-                                    <button class="btn btn-edit text-btn" data-code="${vendor.code}" title="Edit ${vendor.code}" style="padding: 0.25rem 0.5rem; margin-right: 0.5rem;">
+                                    <button class="btn btn-edit text-btn" data-code="${safeCode}" title="Edit ${safeCode}" style="padding: 0.25rem 0.5rem; margin-right: 0.5rem;">
                                         <i class="fa-solid fa-pen-to-square"></i> Edit
                                     </button>
-                                    <button class="btn btn-delete text-btn" data-code="${vendor.code}" title="Delete ${vendor.code}" style="color: var(--color-error); padding: 0.25rem 0.5rem;">
+                                    <button class="btn btn-delete text-btn" data-code="${safeCode}" title="Delete ${safeCode}" style="color: var(--color-error); padding: 0.25rem 0.5rem;">
                                         <i class="fa-solid fa-trash-can"></i> Delete
                                     </button>
                                 </td>
@@ -5206,7 +5226,7 @@ function doPost(e) {
 
             const res = await response.json();
 
-            if (res && res.parties && Array.isArray(res.parties) && res.parties.length > 0) {
+            if (res && res.status === 'success' && Array.isArray(res.parties)) {
                 vendorParties = res.parties;
                 try { localStorage.setItem('cachedVendorParties', JSON.stringify(vendorParties)); } catch(e){}
                 vendorLog(`Fetched ${vendorParties.length} vendor record(s) from Google Sheets successfully.`, "success");
@@ -5214,7 +5234,8 @@ function doPost(e) {
                     vendorSyncStatus.className = 'status-indicator success';
                     vendorSyncStatus.innerText = 'Connected';
                 }
-                renderVendorTable();
+                const q = vendorSearchInput ? vendorSearchInput.value.toLowerCase().trim() : '';
+                renderVendorTable(q ? vendorParties.filter(v => v.code.toLowerCase().includes(q) || v.name.toLowerCase().includes(q)) : vendorParties);
                 return;
             }
         } catch (err) {
@@ -5261,11 +5282,13 @@ function doPost(e) {
             vendorLog(`Vendor "${code}" successfully added!`, "success");
             showCustomAlert(`Vendor record "${code}" has been successfully added!`, "success");
             
-            // Local update to avoid full reload delay
+            // Local update & sync cache
             if (!vendorParties.some(v => v.code === code)) {
                 vendorParties.push({ code, name });
+                try { localStorage.setItem('cachedVendorParties', JSON.stringify(vendorParties)); } catch(e){}
             }
-            renderVendorTable();
+            const qAdd = vendorSearchInput ? vendorSearchInput.value.toLowerCase().trim() : '';
+            renderVendorTable(qAdd ? vendorParties.filter(v => v.code.toLowerCase().includes(qAdd) || v.name.toLowerCase().includes(qAdd)) : vendorParties);
             
             // Hide inline card on success
             if (inlineAddVendorCard) {
@@ -5280,7 +5303,7 @@ function doPost(e) {
         .finally(() => {
             if (addBtn) {
                 addBtn.removeAttribute('disabled');
-                addBtn.innerHTML = '<i class="fa-solid fa-plus"></i> Add Vendor Record';
+                addBtn.innerHTML = '<i class="fa-solid fa-check"></i> Save';
             }
         });
     }
@@ -5310,13 +5333,15 @@ function doPost(e) {
             vendorLog(`Vendor "${oldCode}" updated successfully to "${newCode}"!`, "success");
             showCustomAlert(`Vendor record "${oldCode}" has been successfully updated!`, "success");
             
-            // Local update
+            // Local update & sync cache
             const idx = vendorParties.findIndex(v => v.code === oldCode);
             if (idx !== -1) {
                 vendorParties[idx] = { code: newCode, name: newName };
+                try { localStorage.setItem('cachedVendorParties', JSON.stringify(vendorParties)); } catch(e){}
             }
             editingCode = null;
-            renderVendorTable();
+            const qEdit = vendorSearchInput ? vendorSearchInput.value.toLowerCase().trim() : '';
+            renderVendorTable(qEdit ? vendorParties.filter(v => v.code.toLowerCase().includes(qEdit) || v.name.toLowerCase().includes(qEdit)) : vendorParties);
         })
         .catch(err => {
             vendorLog(`Update failed: ${err.message}`, "error");
@@ -5345,9 +5370,11 @@ function doPost(e) {
             vendorLog(`Vendor "${code}" successfully deleted!`, "success");
             showCustomAlert(`Vendor record "${code}" has been successfully deleted!`, "success");
             
-            // Local update
+            // Local update & sync cache
             vendorParties = vendorParties.filter(v => v.code !== code);
-            renderVendorTable();
+            try { localStorage.setItem('cachedVendorParties', JSON.stringify(vendorParties)); } catch(e){}
+            const qDel = vendorSearchInput ? vendorSearchInput.value.toLowerCase().trim() : '';
+            renderVendorTable(qDel ? vendorParties.filter(v => v.code.toLowerCase().includes(qDel) || v.name.toLowerCase().includes(qDel)) : vendorParties);
         })
         .catch(err => {
             vendorLog(`Deletion failed: ${err.message}`, "error");
@@ -5357,7 +5384,7 @@ function doPost(e) {
 
     // Local Search Filter Handler
     if (vendorSearchInput) {
-        vendorSearchInput.addEventListener('input', (e) => {
+        vendorSearchInput.addEventListener('input', debounce((e) => {
             const query = e.target.value.toLowerCase().trim();
             if (query === "") {
                 renderVendorTable(vendorParties);
@@ -5368,7 +5395,7 @@ function doPost(e) {
                 v.name.toLowerCase().includes(query)
             );
             renderVendorTable(filtered);
-        });
+        }, 120));
     }
 
     // Refresh button event listener
@@ -5793,20 +5820,25 @@ function doPost(e) {
                         throw new Error(`[${vData.label}] "${sourceFile.name}" contains no data rows below header.`);
                     }
 
-                    const keys = [];
-                    const keyMap = {};
+                    const groupedRowsMap = new Map();
                     for (let r = dataStartRow; r < aoa.length; r++) {
-                        const val = String(aoa[r][filterField] || "").trim();
+                        const row = aoa[r];
+                        if (!row) continue;
+                        const val = String(row[filterField] || "").trim();
                         if (val !== "") {
-                            if (!keyMap[val]) {
-                                keyMap[val] = true;
-                                keys.push(val);
+                            let arr = groupedRowsMap.get(val);
+                            if (!arr) {
+                                arr = [];
+                                groupedRowsMap.set(val, arr);
                             }
+                            arr.push(row);
                         }
                     }
 
+                    const keys = Array.from(groupedRowsMap.keys());
                     if (keys.length === 0) {
-                        throw new Error(`[${vData.label}] No valid keys found in filter column (Col ${colIndexToLetter(filterField)}).`);
+                        const colLetter = typeof colNumToExcelLetter === 'function' ? colNumToExcelLetter(filterField) : String(filterField + 1);
+                        throw new Error(`[${vData.label}] No valid keys found in filter column (Col ${colLetter}).`);
                     }
 
                     separateLog(`[${vData.label}] Found ${keys.length} unique group keys to split.`, 'process');
@@ -5815,21 +5847,25 @@ function doPost(e) {
                     const splitFiles = [];
                     let fileCounter = 1;
 
+                    const headerRowsTemplate = [];
+                    for (let h = 0; h < headerRowCount; h++) {
+                        if (aoa[h]) headerRowsTemplate.push(aoa[h]);
+                    }
+
                     for (let i = 0; i < keys.length; i++) {
                         const keyVal = keys[i];
-                        
+                        const groupRows = groupedRowsMap.get(keyVal) || [];
                         const newRows = [];
-                        for (let h = 0; h < headerRowCount; h++) {
-                            if (aoa[h]) newRows.push([...aoa[h]]);
+                        for (let h = 0; h < headerRowsTemplate.length; h++) {
+                            newRows.push([...headerRowsTemplate[h]]);
                         }
+                        for (let r = 0; r < groupRows.length; r++) {
+                            newRows.push([...groupRows[r]]);
+                        }
+                        const matchedCount = groupRows.length;
 
-                        let matchedCount = 0;
-                        for (let r = dataStartRow; r < aoa.length; r++) {
-                            const rowVal = String(aoa[r][filterField] || "").trim();
-                            if (rowVal === keyVal) {
-                                newRows.push([...aoa[r]]);
-                                matchedCount++;
-                            }
+                        if (i > 0 && i % 15 === 0) {
+                            await yieldToUI();
                         }
 
                         const newWb = XLSX.utils.book_new();
@@ -5988,7 +6024,6 @@ function doPost(e) {
             const fileCount = vData.files.length;
             const card = document.createElement('div');
             card.className = 'processed-item';
-            card.style.borderLeft = `5px solid ${vData.color}`;
             card.style.background = 'white';
             card.style.padding = '0.9rem 1rem';
             card.style.borderRadius = '10px';
@@ -5997,7 +6032,7 @@ function doPost(e) {
             card.style.gap = '0.55rem';
             card.style.boxShadow = '0 2px 4px rgba(0,0,0,0.04)';
             card.style.border = '1px solid var(--border-color)';
-            card.style.borderLeftWidth = '5px';
+            card.style.borderLeft = `5px solid ${vData.color}`;
 
             const totalRows = vData.files.reduce((acc, f) => acc + f.rows, 0);
             const totalBytes = vData.files.reduce((acc, f) => acc + f.size, 0);
@@ -6312,7 +6347,7 @@ function doPost(e) {
                     </div>
                     <div class="edit-name-box" style="display: none; align-items: center; gap: 0.35rem; width: 100%;">
                         <div style="display: flex; align-items: center; border: 1.5px solid #8b5cf6; border-radius: 6px; overflow: hidden; background: white; flex: 1;">
-                            <input type="text" class="rename-edit-input" value="${baseName}" style="border: none; padding: 0.3rem 0.5rem; font-size: 0.82rem; outline: none; width: 100%;">
+                            <input type="text" class="rename-edit-input" value="${escapeHtml(baseName)}" style="border: none; padding: 0.3rem 0.5rem; font-size: 0.82rem; outline: none; width: 100%;">
                             <span class="ext-locked-badge" style="background: #e2e8f0; color: #334155; font-weight: 700; font-size: 0.8rem; padding: 0.3rem 0.55rem; border-left: 1px solid #cbd5e1; user-select: none; white-space: nowrap;">${ext}</span>
                         </div>
                         <button type="button" class="btn btn-success btn-save-edit" style="font-size: 0.72rem; padding: 0.3rem 0.55rem; border-radius: 6px;" title="Save">
@@ -6600,9 +6635,9 @@ function doPost(e) {
 
     const modalSepSearchInput = document.getElementById('modalSepSearchInput');
     if (modalSepSearchInput) {
-        modalSepSearchInput.addEventListener('input', () => {
+        modalSepSearchInput.addEventListener('input', debounce(() => {
             renderSepModalTableRows();
-        });
+        }, 120));
     }
 
     document.querySelectorAll('.sep-filter-btn').forEach(btn => {
@@ -7096,7 +7131,7 @@ function doPost(e) {
             const cellVal = String(row[colIndex] || "").trim();
             if (cellVal !== "" && !cellVal.toLowerCase().includes("header") && !cellVal.toLowerCase().includes("party")) {
                 const firstPart = cellVal.split("-")[0].trim();
-                const sMatch = firstPart.match(/(?:AJ\d{2}S|[A-Z]{2}\d{2}S|S)([A-Za-z0-9]+)$/i);
+                const sMatch = firstPart.match(/(?:AJ\d{2}S|[A-Z]{2}\d{2}S)([A-Za-z0-9]+)$/i) || firstPart.match(/^S(J?0?2|J?22)$/i);
                 let code = sMatch ? sMatch[1] : (firstPart.match(/^[A-Za-z0-9]+/)?.[0] || firstPart.slice(-3));
                 return normalizeVendorCode(code);
             }
@@ -7120,8 +7155,8 @@ function doPost(e) {
 
         if (cleanVal !== "") {
             // Pattern A: Standard invoice prefix: AJ27S101-29337, AJ27S230-180, AJ27S22-123, AJ27S2-123, AJ27SJ22-123, MY27S198-1578
-            // The party code is strictly between (AJ..S/S) and the hyphen/separator '-'
-            const invoicePrefixMatch = cleanVal.match(/(?:AJ\d{2}S|[A-Z]{2}\d{2}S|S)([A-Za-z0-9]+)[-_]/i);
+            // The party code is strictly between (AJ..S) and the hyphen/separator '-'
+            const invoicePrefixMatch = cleanVal.match(/(?:AJ\d{2}S|[A-Z]{2}\d{2}S)([A-Za-z0-9]+)[-_]/i);
             if (invoicePrefixMatch) {
                 return normalizeVendorCode(invoicePrefixMatch[1]);
             }
@@ -7136,7 +7171,7 @@ function doPost(e) {
             const prefixPart = cleanVal.includes('-') ? cleanVal.split('-')[0].trim() : cleanVal;
 
             // Pattern A2: S match at the end of prefixPart (e.g. AJ27S230 without trailing hyphen)
-            const sMatch = prefixPart.match(/(?:AJ\d{2}S|[A-Z]{2}\d{2}S|S)([A-Za-z0-9]+)$/i);
+            const sMatch = prefixPart.match(/(?:AJ\d{2}S|[A-Z]{2}\d{2}S)([A-Za-z0-9]+)$/i) || prefixPart.match(/^S(J?0?2|J?22)$/i);
             if (sMatch) {
                 return normalizeVendorCode(sMatch[1]);
             }
@@ -7149,7 +7184,7 @@ function doPost(e) {
                     const codeStr = String(item.code).trim();
                     if (!codeStr) continue;
 
-                    const codeRegex = new RegExp(`(?:^|S|\\b|-|_)${codeStr}(?:-|\\b|_|$)(?!\\d)`, 'i');
+                    const codeRegex = new RegExp(`(?:^|S|\\b|-|_)${escapeRegex(codeStr)}(?:-|\\b|_|$)(?!\\d)`, 'i');
                     if (codeRegex.test(prefixPart)) {
                         return normalizeVendorCode(codeStr);
                     }
@@ -7185,7 +7220,7 @@ function doPost(e) {
                     const item = vendorParties[i];
                     if (!item || !item.code) continue;
                     const codeStr = String(item.code).trim();
-                    if (codeStr && new RegExp(`(?:^|\\b|-|_)${codeStr}(?:-|\\b|_|$)`, 'i').test(cleanName)) {
+                    if (codeStr && new RegExp(`(?:^|\\b|-|_)${escapeRegex(codeStr)}(?:-|\\b|_|$)`, 'i').test(cleanName)) {
                         return normalizeVendorCode(codeStr);
                     }
                 }
@@ -7296,6 +7331,7 @@ function doPost(e) {
                     } else {
                         zipTax.file(targetName, fileBuffer);
                     }
+                    if (i > 0 && i % 5 === 0) await yieldToUI();
                 }
 
                 if (renProgressBar) renProgressBar.style.width = '90%';
@@ -7883,9 +7919,15 @@ function doPost(e) {
         showCustomAlert(`Successfully transferred ${filesToFc.length} Tax file(s) to Folder Create!`, "success");
     }
 
-    // Generic Move to Merge (from fullview modal or default)
+    // Generic Move to Merge (respects active modal filter if viewing Order or Tax only)
     function moveToMerge() {
-        moveToMergeWithFiles(activeRenamedFiles);
+        if (renModalCurrentFilter === 'p2') {
+            moveToMergeWithFiles(activeRenamedFiles.filter(f => f.methodType === 'p2'));
+        } else if (renModalCurrentFilter === 'g') {
+            moveToMergeWithFiles(activeRenamedFiles.filter(f => f.methodType === 'g'));
+        } else {
+            moveToMergeWithFiles(activeRenamedFiles);
+        }
     }
 
     // Download Zip function (all, order, or tax)
@@ -8174,9 +8216,9 @@ function doPost(e) {
     if (modalFilterSuccessBtn) modalFilterSuccessBtn.addEventListener('click', () => { renModalCurrentFilter = 'success'; updateModalFilterTabsUI(); renderModalTableRows(); });
 
     if (modalRenSearchInput) {
-        modalRenSearchInput.addEventListener('input', () => {
+        modalRenSearchInput.addEventListener('input', debounce(() => {
             renderModalTableRows();
-        });
+        }, 120));
     }
 
     if (modalRenSelectAllCheckbox) {
@@ -8515,13 +8557,15 @@ function doPost(e) {
 
             const handleSave = async () => {
                 const newBase = renameInput.value;
-                await saveManualRename(fileObj, newBase);
-                if (fileNameEl) fileNameEl.innerText = fName;
-                const newLastDot = fileObj.newName.lastIndexOf('.');
-                renameInput.value = newLastDot !== -1 ? fileObj.newName.substring(0, newLastDot) : fileObj.newName;
-                if (extLabel) extLabel.innerText = newLastDot !== -1 ? fileObj.newName.substring(newLastDot) : '.xlsx';
+                const savedOk = await saveManualRename(fileObj, newBase);
+                if (!savedOk) return;
+                const updatedFullName = fileObj.newName || fileObj.renamedName || fileObj.name;
+                if (fileNameEl) fileNameEl.innerText = updatedFullName;
+                const newLastDot = updatedFullName.lastIndexOf('.');
+                renameInput.value = newLastDot !== -1 ? updatedFullName.substring(0, newLastDot) : updatedFullName;
+                if (extLabel) extLabel.innerText = newLastDot !== -1 ? updatedFullName.substring(newLastDot) : '.xlsx';
                 updateViewerBadge();
-                alert(`File successfully renamed to: ${fileObj.newName}`);
+                showToast(`File renamed to: ${updatedFullName}`, 'success');
             };
 
             newSaveBtn.addEventListener('click', handleSave);
@@ -8534,6 +8578,63 @@ function doPost(e) {
         }
 
         modal.classList.add('show');
+    }
+
+    async function saveManualRename(fileObj, newBaseName) {
+        if (!fileObj) return false;
+        let cleanBase = String(newBaseName || '').trim();
+        if (!cleanBase) {
+            showCustomAlert('Filename cannot be empty.', 'error');
+            return false;
+        }
+        const currentName = fileObj.newName || fileObj.renamedName || fileObj.name || 'file.xlsx';
+        const lastDot = currentName.lastIndexOf('.');
+        const ext = lastDot !== -1 ? currentName.substring(lastDot) : '.xlsx';
+        if (cleanBase.toLowerCase().endsWith(ext.toLowerCase())) {
+            cleanBase = cleanBase.substring(0, cleanBase.length - ext.length).trim();
+        }
+        if (!cleanBase) {
+            showCustomAlert('Filename cannot be empty.', 'error');
+            return false;
+        }
+        const finalName = cleanBase + ext;
+        fileObj.newName = finalName;
+        fileObj.renamedName = finalName;
+        fileObj.name = finalName;
+
+        // Sync Rename Tab if this file belongs to activeRenamedFiles / renFiles
+        if (activeRenamedFiles.includes(fileObj) || renFiles.includes(fileObj)) {
+            if (renIsProcessed) await rebuildRenZip();
+            renderRenameState();
+            const renModal = document.getElementById('renFullscreenModal');
+            if (renModal && renModal.classList.contains('show')) renderModalTableRows();
+        }
+        // Sync Separate Tab if this file belongs to sepVariantResults
+        for (const k of ['simple', 'details', 'summary', 'tax']) {
+            if (sepVariantResults[k] && sepVariantResults[k].files.some(f => f.name === currentName || f === fileObj || (fileObj.id && f.id === fileObj.id))) {
+                const match = sepVariantResults[k].files.find(f => f === fileObj || (fileObj.id && f.id === fileObj.id) || f.name === currentName);
+                if (match) match.name = finalName;
+                await rebuildSepVariantZip(k);
+                renderSeparateDashboard();
+                const sepModal = document.getElementById('sepFullscreenModal');
+                if (sepModal && sepModal.classList.contains('show')) renderSepModalTableRows();
+                saveTabSession('separate_tab', { results: sepVariantResults });
+                break;
+            }
+        }
+        // Sync Merge Tab if this file belongs to gmMergedList
+        if (gmMergedList.includes(fileObj)) {
+            await rebuildGmZip();
+            renderGmDashboard(gmMergedList);
+            const gmModal = document.getElementById('gmFullscreenModal');
+            if (gmModal && gmModal.classList.contains('show')) renderGmModalTableRows();
+            saveTabSession('merge_tab', { gmFiles, mergedList: gmMergedList, gmZipBlob });
+        }
+        // Sync Converter Tab if this file belongs to processedReportsList
+        if (processedReportsList.includes(fileObj)) {
+            renderProcFilesTable(procSearchInput ? procSearchInput.value : '');
+        }
+        return true;
     }
 
     function closeExcelDataViewer() {
@@ -8567,6 +8668,7 @@ function doPost(e) {
                 renFiles = [...saved.activeRenamedFiles];
                 renZipBlob = saved.renZipBlob;
                 renIsProcessed = true;
+                await rebuildRenZip();
                 updateRenUploadBadges();
                 renderRenameState();
                 if (renStatus) {
@@ -9235,6 +9337,11 @@ function doPost(e) {
         }
 
         updateGmModalSelectionUI();
+        saveTabSession('merge_tab', {
+            gmFiles: gmFiles,
+            mergedList: gmMergedList,
+            gmZipBlob: gmZipBlob
+        });
         gmLog(`Deleted ${count} merged file(s).`, 'info');
     }
 
@@ -9479,9 +9586,9 @@ function doPost(e) {
 
     const modalGmSearchInput = document.getElementById('modalGmSearchInput');
     if (modalGmSearchInput) {
-        modalGmSearchInput.addEventListener('input', () => {
+        modalGmSearchInput.addEventListener('input', debounce(() => {
             renderGmModalTableRows();
-        });
+        }, 120));
     }
 
     const gmFullscreenModal = document.getElementById('gmFullscreenModal');
@@ -9534,6 +9641,7 @@ function doPost(e) {
         input.addEventListener('change', (e) => {
             if (e.target.files.length > 0) {
                 callback(Array.from(e.target.files));
+                e.target.value = '';
             }
         });
 
@@ -9842,9 +9950,9 @@ function doPost(e) {
     if (aePartyCancelBtn) aePartyCancelBtn.addEventListener('click', closeAePartyModal);
 
     if (aePartySearchInput) {
-        aePartySearchInput.addEventListener('input', (e) => {
+        aePartySearchInput.addEventListener('input', debounce((e) => {
             renderAePartyCheckboxList(e.target.value);
-        });
+        }, 120));
 
         // Press Enter to select matching party directly
         aePartySearchInput.addEventListener('keydown', (e) => {
@@ -10717,9 +10825,11 @@ function doPost(e) {
 
                 // Create the merged workbook
                 const mergedWb = XLSX.utils.book_new();
+                const usedAeSheetNames = new Set();
 
                 // For each warehouse group, create individual workbook & add sheet to merged workbook
                 for (const [whName, groupRows] of warehouseGroups.entries()) {
+                    await yieldToUI();
                     const groupAoa = [];
                     
                     // Row 1: Merged Title (Columns A to L)
@@ -10854,18 +10964,22 @@ function doPost(e) {
                         }
                     }
 
-                    // Create safe sheet name (Excel limits sheet names to 31 chars)
-                    let safeSheetName = `${whName}-account center`;
-                    if (safeSheetName.length > 31) {
-                        safeSheetName = safeSheetName.substring(0, 31);
+                    // Create safe & unique sheet name (Excel limits sheet names to 31 chars and forbids \ / ? * : [ ])
+                    let baseSafeSheetName = getSafeSheetName(`${whName}-account center`) || 'Account_Center';
+                    let safeSheetName = baseSafeSheetName;
+                    let aeSheetSuffix = 2;
+                    while (usedAeSheetNames.has(safeSheetName.toLowerCase())) {
+                        const tag = `_${aeSheetSuffix++}`;
+                        safeSheetName = baseSafeSheetName.substring(0, 31 - tag.length) + tag;
                     }
+                    usedAeSheetNames.add(safeSheetName.toLowerCase());
 
                     // 1. Add to merged workbook
                     XLSX.utils.book_append_sheet(mergedWb, ws, safeSheetName);
 
                     // 2. Create individual workbook and add to ZIP
                     const groupWb = XLSX.utils.book_new();
-                    XLSX.utils.book_append_sheet(groupWb, ws, safeSheetName);
+                    XLSX.utils.book_append_sheet(groupWb, ws, baseSafeSheetName);
                     
                     const groupBuffer = XLSX.write(groupWb, { bookType: 'xlsx', type: 'array' });
                     const groupFilename = `${whName}-account center.xlsx`;
@@ -11822,6 +11936,7 @@ function doPost(e) {
                 const totalFiles = aePurchaseDetailsFiles.length;
 
                 for (let fileIdx = 0; fileIdx < totalFiles; fileIdx++) {
+                    await yieldToUI();
                     const fileObj = aePurchaseDetailsFiles[fileIdx];
                     const progressPercent = 20 + Math.round((fileIdx / totalFiles) * 60);
                     if (aePurchaseProgressBar) aePurchaseProgressBar.style.width = `${progressPercent}%`;
@@ -12812,15 +12927,6 @@ function doPost(e) {
         document.body.style.overflow = '';
     }
 
-    // Global event delegation for openFcFullscreenBtn
-    document.addEventListener('click', (e) => {
-        const btn = e.target.closest('#openFcFullscreenBtn');
-        if (btn) {
-            e.preventDefault();
-            openFcFullscreenModal();
-        }
-    });
-
     if (closeFcModalBtn) closeFcModalBtn.addEventListener('click', closeFcFullscreenModal);
     if (modalFcFooterCloseBtn) modalFcFooterCloseBtn.addEventListener('click', closeFcFullscreenModal);
     if (fcFullscreenModal) {
@@ -12845,9 +12951,9 @@ function doPost(e) {
     }
 
     if (modalFcSearchInput) {
-        modalFcSearchInput.addEventListener('input', () => {
+        modalFcSearchInput.addEventListener('input', debounce(() => {
             renderFcAccordion();
-        });
+        }, 120));
     }
 
     document.querySelectorAll('.fc-filter-btn').forEach(btn => {
@@ -12988,7 +13094,7 @@ function doPost(e) {
                 // Wire Rename
                 const renBtn = fileRow.querySelector('.fc-rename-file-btn');
                 if (renBtn) {
-                    renBtn.addEventListener('click', (e) => {
+                    renBtn.addEventListener('click', async (e) => {
                         e.stopPropagation();
                         const currentName = fileObj.name;
                         const ext = currentName.endsWith('.xlsx') ? '.xlsx' : (currentName.endsWith('.xls') ? '.xls' : '.csv');
@@ -12997,7 +13103,7 @@ function doPost(e) {
                         if (newBase && newBase.trim() !== "" && newBase.trim() !== base) {
                             const newFullName = newBase.trim() + ext;
                             fileObj.name = newFullName;
-                            rebuildFcPackage();
+                            await rebuildFcPackage();
                             fcLog(`Renamed file in folder [${grp.prefix}] to: ${newFullName}`, 'success');
                         }
                     });
@@ -13073,6 +13179,7 @@ function doPost(e) {
                             };
                             grp.files.push(fileObj);
                             fcFiles.push(fileObj);
+                            e.target.value = '';
                             await rebuildFcPackage();
                             fcLog(`Uploaded missing file "${file.name}" to folder [${grp.prefix}]. Folder is now complete!`, 'success');
                             showCustomNotification('Success', `Uploaded "${file.name}" to Folder [${grp.prefix}]. Folder is now complete (2 Files)!`, 'success');
@@ -13255,6 +13362,7 @@ function doPost(e) {
 
             const targetPrefixList = Array.from(fcSelectedTargetPrefixes);
             const copiedTargetPrefixes = [];
+            const sourceFileName = fcSourceCopyFile.name;
             const copyBlob = fcSourceCopyFile.blob || fcSourceCopyFile.file;
 
             for (const targetPrefix of targetPrefixList) {
@@ -13290,10 +13398,10 @@ function doPost(e) {
             await rebuildFcPackage();
 
             if (copiedTargetPrefixes.length === 1) {
-                fcLog(`Copied file "${fcSourceCopyFile.name}" to folder [${copiedTargetPrefixes[0]}].`, 'success');
+                fcLog(`Copied file "${sourceFileName}" to folder [${copiedTargetPrefixes[0]}].`, 'success');
                 showCustomNotification('Success', `Successfully copied file into Folder [${copiedTargetPrefixes[0]}]. Folder is now complete (2 Files)!`, 'success');
             } else {
-                fcLog(`Copied file "${fcSourceCopyFile.name}" to ${copiedTargetPrefixes.length} folders: [${copiedTargetPrefixes.join(', ')}].`, 'success');
+                fcLog(`Copied file "${sourceFileName}" to ${copiedTargetPrefixes.length} folders: [${copiedTargetPrefixes.join(', ')}].`, 'success');
                 showCustomNotification('Success', `Successfully copied file into ${copiedTargetPrefixes.length} folders ([${copiedTargetPrefixes.join(', ')}])!`, 'success');
             }
         });
@@ -13902,8 +14010,13 @@ function doPost(e) {
             try {
                 const zip = new JSZip();
                 const filesListForDashboard = [];
+                const mergedWb = XLSX.utils.book_new();
+                const usedIeMergedSheets = new Set();
+                let hasMergedSheets = false;
+                const summaryCountsByParty = new Map();
 
                 for (let k = 0; k < ieFiles.length; k++) {
+                    await yieldToUI();
                     const fileObj = ieFiles[k];
                     ieLog(`Parsing ${fileObj.name}...`, 'info');
                     
@@ -13980,7 +14093,7 @@ function doPost(e) {
                     formatWorksheetCells(cleanedWs, false);
                     XLSX.utils.book_append_sheet(cleanedWb, cleanedWs, "CleanedData");
                     
-                    const cleanedFilename = fileObj.name.replace(/\.xlsx$/i, '_Cleaned.xlsx');
+                    const cleanedFilename = fileObj.name.replace(/\.[^/.]+$/i, '_Cleaned.xlsx');
                     const cleanedBuffer = XLSX.write(cleanedWb, { bookType: 'xlsx', type: 'array' });
                     const cleanedBlob = new Blob([cleanedBuffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
                     zip.file(cleanedFilename, cleanedBuffer);
@@ -14067,17 +14180,29 @@ function doPost(e) {
                         registerTrackedError('invoice', partyFilename, party, 'Only SKU Mismatched', partyRows.length);
                     });
 
-                    // 5. Create Merged Error Excel file (all sheets except the Empty SKU Mismatch ones)
-                    const mergedWb = XLSX.utils.book_new();
-                    let hasMergedSheets = false;
+                    // 5. Append to combined Merged Error Excel file (all sheets except the Empty SKU Mismatch ones)
+                    const getUniqueIeSheetName = (titleText) => {
+                        const base = getSafeSheetName(titleText) || 'Error_Sheet';
+                        let name = base;
+                        let n = 2;
+                        while (usedIeMergedSheets.has(name.toLowerCase())) {
+                            const tag = `_${n++}`;
+                            name = base.substring(0, 31 - tag.length) + tag;
+                        }
+                        usedIeMergedSheets.add(name.toLowerCase());
+                        return name;
+                    };
 
                     // Add Item Not Exists sheets
                     notExistsParties.forEach(party => {
                         const partyRows = itemNotExistsGroups[party];
                         const titleText = `${party}-Item Not Exists`;
                         const ws = createWorksheetWithMergedTitle(titleText, header, partyRows);
-                        XLSX.utils.book_append_sheet(mergedWb, ws, getSafeSheetName(titleText));
+                        XLSX.utils.book_append_sheet(mergedWb, ws, getUniqueIeSheetName(titleText));
                         hasMergedSheets = true;
+                        const entry = summaryCountsByParty.get(party) || { notExists: 0, skuMismatch: 0 };
+                        entry.notExists += partyRows.length;
+                        summaryCountsByParty.set(party, entry);
                     });
 
                     // Add SKU Mismatched (with details) sheets
@@ -14085,78 +14210,81 @@ function doPost(e) {
                         const partyRows = skuMismatchedWithSkuGroups[party];
                         const titleText = `${party}-Item SKU Mismatched`;
                         const ws = createWorksheetWithMergedTitle(titleText, header, partyRows);
-                        XLSX.utils.book_append_sheet(mergedWb, ws, getSafeSheetName(titleText));
+                        XLSX.utils.book_append_sheet(mergedWb, ws, getUniqueIeSheetName(titleText));
                         hasMergedSheets = true;
+                        const entry = summaryCountsByParty.get(party) || { notExists: 0, skuMismatch: 0 };
+                        entry.skuMismatch += partyRows.length;
+                        summaryCountsByParty.set(party, entry);
                     });
+                }
 
-                    if (hasMergedSheets) {
-                        const mergedBuffer = XLSX.write(mergedWb, { bookType: 'xlsx', type: 'array' });
-                        const mergedBlob = new Blob([mergedBuffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
-                        zip.file("Merged_Errors.xlsx", mergedBuffer);
-                        
-                        filesListForDashboard.push({
-                            name: "Merged_Errors.xlsx",
-                            size: mergedBuffer.byteLength,
-                            desc: `Merged Excel of all error sheets (excludes empty SKU mismatches)`,
-                            blob: mergedBlob
-                        });
-                    }
-
-                    // 6. Create Summary Report Excel file (excluding empty SKU mismatches)
-                    const summaryData = [
-                        ["Party Name (Seller/Customer)", "Item Not Exists Count", "Item SKU Mismatched Count", "Total Errors", "Errors Present"]
-                    ];
-
-                    const allParties = new Set([...notExistsParties, ...skuMismatchParties]);
-                    const sortedAllParties = Array.from(allParties).sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
-
-                    sortedAllParties.forEach(party => {
-                        const notExistsCount = (itemNotExistsGroups[party] || []).length;
-                        const skuMismatchCount = (skuMismatchedWithSkuGroups[party] || []).length;
-                        const total = notExistsCount + skuMismatchCount;
-
-                        const errorsList = [];
-                        if (notExistsCount > 0) errorsList.push("Item Not Exists");
-                        if (skuMismatchCount > 0) errorsList.push("Item SKU Mismatched");
-
-                        summaryData.push([
-                            party,
-                            notExistsCount,
-                            skuMismatchCount,
-                            total,
-                            errorsList.join(", ")
-                        ]);
+                if (hasMergedSheets) {
+                    const mergedBuffer = XLSX.write(mergedWb, { bookType: 'xlsx', type: 'array' });
+                    const mergedBlob = new Blob([mergedBuffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+                    zip.file("Merged_Errors.xlsx", mergedBuffer);
+                    
+                    filesListForDashboard.push({
+                        name: "Merged_Errors.xlsx",
+                        size: mergedBuffer.byteLength,
+                        desc: `Merged Excel of all error sheets (excludes empty SKU mismatches)`,
+                        blob: mergedBlob
                     });
+                }
 
-                    if (sortedAllParties.length > 0) {
-                        const summaryWb = XLSX.utils.book_new();
-                        const summaryWs = XLSX.utils.aoa_to_sheet(summaryData);
-                        XLSX.utils.book_append_sheet(summaryWb, summaryWs, "Summary");
-                        
-                        // Format summary sheet (no title row)
-                        formatWorksheetCells(summaryWs, false);
-                        
-                        // Customize header row fill color for Summary sheet specifically
-                        const sRange = XLSX.utils.decode_range(summaryWs['!ref']);
-                        for (let C = sRange.s.c; C <= sRange.e.c; ++C) {
-                            const cell_ref = XLSX.utils.encode_cell({ c: C, r: 0 });
-                            if (summaryWs[cell_ref]) {
-                                summaryWs[cell_ref].s.fill = { fgColor: { rgb: '0F172A' } }; // Dark slate theme
-                                summaryWs[cell_ref].s.font = { name: 'Segoe UI', sz: 10, bold: true, color: { rgb: 'FFFFFF' } };
-                            }
+                // 6. Create Summary Report Excel file (excluding empty SKU mismatches)
+                const summaryData = [
+                    ["Party Name (Seller/Customer)", "Item Not Exists Count", "Item SKU Mismatched Count", "Total Errors", "Errors Present"]
+                ];
+
+                const sortedAllParties = Array.from(summaryCountsByParty.keys()).sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
+
+                sortedAllParties.forEach(party => {
+                    const counts = summaryCountsByParty.get(party);
+                    const notExistsCount = counts.notExists;
+                    const skuMismatchCount = counts.skuMismatch;
+                    const total = notExistsCount + skuMismatchCount;
+
+                    const errorsList = [];
+                    if (notExistsCount > 0) errorsList.push("Item Not Exists");
+                    if (skuMismatchCount > 0) errorsList.push("Item SKU Mismatched");
+
+                    summaryData.push([
+                        party,
+                        notExistsCount,
+                        skuMismatchCount,
+                        total,
+                        errorsList.join(", ")
+                    ]);
+                });
+
+                if (sortedAllParties.length > 0) {
+                    const summaryWb = XLSX.utils.book_new();
+                    const summaryWs = XLSX.utils.aoa_to_sheet(summaryData);
+                    XLSX.utils.book_append_sheet(summaryWb, summaryWs, "Summary");
+                    
+                    // Format summary sheet (no title row)
+                    formatWorksheetCells(summaryWs, false);
+                    
+                    // Customize header row fill color for Summary sheet specifically
+                    const sRange = XLSX.utils.decode_range(summaryWs['!ref']);
+                    for (let C = sRange.s.c; C <= sRange.e.c; ++C) {
+                        const cell_ref = XLSX.utils.encode_cell({ c: C, r: 0 });
+                        if (summaryWs[cell_ref]) {
+                            summaryWs[cell_ref].s.fill = { fgColor: { rgb: '0F172A' } }; // Dark slate theme
+                            summaryWs[cell_ref].s.font = { name: 'Segoe UI', sz: 10, bold: true, color: { rgb: 'FFFFFF' } };
                         }
-                        
-                        const summaryBuffer = XLSX.write(summaryWb, { bookType: 'xlsx', type: 'array' });
-                        const summaryBlob = new Blob([summaryBuffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
-                        const summaryReportName = getAjioSummaryFilename('AJIO_Summary_Report');
-                        zip.file(summaryReportName, summaryBuffer);
-                        filesListForDashboard.push({
-                            name: summaryReportName,
-                            size: summaryBuffer.byteLength,
-                            desc: `Summary sheet of errors by party (excludes empty SKU mismatches)`,
-                            blob: summaryBlob
-                        });
                     }
+                    
+                    const summaryBuffer = XLSX.write(summaryWb, { bookType: 'xlsx', type: 'array' });
+                    const summaryBlob = new Blob([summaryBuffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+                    const summaryReportName = getAjioSummaryFilename('AJIO_Summary_Report');
+                    zip.file(summaryReportName, summaryBuffer);
+                    filesListForDashboard.push({
+                        name: summaryReportName,
+                        size: summaryBuffer.byteLength,
+                        desc: `Summary sheet of errors by party (excludes empty SKU mismatches)`,
+                        blob: summaryBlob
+                    });
                 }
 
                 if (filesListForDashboard.length === 0) {
@@ -14298,17 +14426,14 @@ function doPost(e) {
     }
 
     if (leDetailsDropzone && leDetailsFileInput) {
-        leDetailsDropzone.addEventListener('click', () => leDetailsFileInput.click());
-        leDetailsFileInput.addEventListener('change', (e) => {
-            const files = Array.from(e.target.files);
+        setupMultiDropzone(leDetailsDropzone, leDetailsFileInput, (files) => {
             let added = 0;
             files.forEach(f => {
-                if (!leDetailsFiles.some(existing => existing.name === f.name)) {
+                if (!leDetailsFiles.some(existing => existing.name === f.name && existing.size === f.size)) {
                     leDetailsFiles.push({ file: f, name: f.name, size: f.size });
                     added++;
                 }
             });
-            leDetailsFileInput.value = '';
             if (added > 0) {
                 leLog(`Added ${added} Loss Details file(s). Total: ${leDetailsFiles.length}`, 'success');
             }
@@ -14630,8 +14755,13 @@ function doPost(e) {
             const prevBtn = tr.querySelector('.le-preview-single');
             if (prevBtn) {
                 prevBtn.addEventListener('click', () => {
-                    if (file.aoa) {
-                        showDataPreviewModal(file.name, file.aoa);
+                    if (typeof openExcelDataViewer === 'function') {
+                        openExcelDataViewer({
+                            name: file.name,
+                            newName: file.name,
+                            blob: file.blob,
+                            aoa: file.aoa
+                        });
                     }
                 });
             }
@@ -15072,9 +15202,13 @@ function doPost(e) {
         });
     }
 
-    // Add Clear & Reset button to all tab panel headers dynamically
-    const panelHeaders = document.querySelectorAll('.tab-pane .panel-header');
+    // Add Clear & Reset button only to upload panel headers that don't already have a reset button
+    const panelHeaders = document.querySelectorAll('.tab-pane .upload-panel > .panel-header');
     panelHeaders.forEach(header => {
+        if (header.querySelector('#clearBtn, #clearRenFilesBtn, .btn-clear-reset-all')) return;
+        const paneEl = header.closest('.tab-pane');
+        const paneIdCheck = paneEl ? paneEl.id : '';
+        if (!paneIdCheck || paneIdCheck === 'tab-vendor' || paneIdCheck === 'tab-error-tracker') return;
         const resetBtn = document.createElement('button');
         resetBtn.className = 'btn btn-clear-reset-all';
         resetBtn.style.fontSize = '0.75rem';
@@ -15117,35 +15251,7 @@ function doPost(e) {
 
             // 1. File Converter Tab
             if (paneId === 'tab-converter' || paneId === 'tab-convert') {
-                selectedFiles = [];
-                processedFiles = [];
-                processedZipBlob = null;
-                isBatchZipMode = false;
-                batchZipFile = null;
-                batchUploadedZipName = "";
-                batchProcessedZipBlob = null;
-                batchResults = [];
-                if (fileInput) fileInput.value = '';
-                if (zipInput) zipInput.value = '';
-                if (folderInput) folderInput.value = '';
-                if (processStatus) {
-                    processStatus.className = 'status-indicator idle';
-                    processStatus.innerText = 'Idle';
-                }
-                if (progressCard) progressCard.classList.add('hidden');
-                if (overallProgressBar) overallProgressBar.style.width = '0%';
-                if (progressPercent) progressPercent.innerText = '0% Completed';
-                if (processedContainer) {
-                    processedContainer.className = 'processed-container empty';
-                    processedContainer.innerHTML = `
-                        <div class="empty-output-state">
-                            <i class="fa-solid fa-gears-gear placeholder-icon"></i>
-                            <p>Upload files and click convert to see results here.</p>
-                        </div>
-                    `;
-                }
-                updateConverterUI();
-                log('Cleared all files and reset File Converter.', 'info');
+                resetConverterTab();
                 return;
             }
 
@@ -15340,6 +15446,8 @@ function doPost(e) {
                 aePurchaseDetailsFiles = [];
                 aePurchaseDataFile = null;
                 aePurchaseProcessedBlob = null;
+                aePurchaseMergedBlob = null;
+                aePurchaseZipBlob = null;
                 if (aePurchaseDetailsFileInput) aePurchaseDetailsFileInput.value = '';
                 if (aePurchaseDataFileInput) aePurchaseDataFileInput.value = '';
                 if (aePurchaseDataFileDisplay) aePurchaseDataFileDisplay.innerText = 'Drag & drop or Click to choose';
@@ -15366,6 +15474,7 @@ function doPost(e) {
 
             if (paneId === 'tab-invoice-error') {
                 ieFiles = [];
+                ieZipBlob = null;
                 if (ieFileInput) ieFileInput.value = '';
                 updateIeUI();
                 if (ieOutputContainer) {
@@ -15389,6 +15498,8 @@ function doPost(e) {
             if (paneId === 'tab-loss-error') {
                 leDetailsFiles = [];
                 leDataFile = null;
+                leZipBlob = null;
+                leMergedBlob = null;
                 if (leDetailsFileInput) leDetailsFileInput.value = '';
                 if (leDataFileInput) leDataFileInput.value = '';
                 updateLeDetailsFileListUI();
@@ -15420,6 +15531,7 @@ function doPost(e) {
        ERROR TRACKING DATABASE & DASHBOARD LOGIC (SHARED CLOUD / LOCAL FALLBACK)
        ========================================================================== */
     let trackerSyncStatus = 'offline'; // 'online' (Google Sheets) or 'offline' (LocalStorage)
+    let cachedTrackedErrors = null;
 
     // Helper: format sync status badge
     function updateTrackerSyncBadge() {
@@ -15451,7 +15563,9 @@ function doPost(e) {
                 if (result && result.status === 'success') {
                     trackerSyncStatus = 'online';
                     updateTrackerSyncBadge();
-                    return result.errors || [];
+                    cachedTrackedErrors = result.errors || [];
+                    try { localStorage.setItem('trackedErrors', JSON.stringify(cachedTrackedErrors)); } catch (e) {}
+                    return cachedTrackedErrors;
                 }
             }
         } catch (e) {
@@ -15462,11 +15576,15 @@ function doPost(e) {
         updateTrackerSyncBadge();
         
         // Local fallback
-        let records = JSON.parse(localStorage.getItem('trackedErrors') || '[]');
+        let records = [];
+        try {
+            records = JSON.parse(localStorage.getItem('trackedErrors') || '[]');
+        } catch (e) { records = []; }
         const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
         const now = Date.now();
         records = records.filter(r => (now - new Date(r.createdDate).getTime()) < THIRTY_DAYS_MS);
-        localStorage.setItem('trackedErrors', JSON.stringify(records));
+        try { localStorage.setItem('trackedErrors', JSON.stringify(records)); } catch (e) {}
+        cachedTrackedErrors = records;
         return records;
     }
 
@@ -15488,6 +15606,7 @@ function doPost(e) {
         let records = JSON.parse(localStorage.getItem('trackedErrors') || '[]');
         records.push(newRecord);
         localStorage.setItem('trackedErrors', JSON.stringify(records));
+        if (Array.isArray(cachedTrackedErrors)) cachedTrackedErrors.push(newRecord);
 
         try {
             const response = await fetch(GOOGLE_SHEETS_SCRIPT_URL, {
@@ -15520,6 +15639,13 @@ function doPost(e) {
             records[idx].solvedDate = solvedDate;
             localStorage.setItem('trackedErrors', JSON.stringify(records));
         }
+        if (Array.isArray(cachedTrackedErrors)) {
+            const cIdx = cachedTrackedErrors.findIndex(r => r.id === id);
+            if (cIdx !== -1) {
+                cachedTrackedErrors[cIdx].solved = true;
+                cachedTrackedErrors[cIdx].solvedDate = solvedDate;
+            }
+        }
 
         try {
             const response = await fetch(GOOGLE_SHEETS_SCRIPT_URL, {
@@ -15544,6 +15670,7 @@ function doPost(e) {
     // 4. Clear all tracked errors database
     async function clearTrackedErrorsDb() {
         localStorage.removeItem('trackedErrors');
+        cachedTrackedErrors = [];
 
         try {
             const response = await fetch(GOOGLE_SHEETS_SCRIPT_URL, {
@@ -15569,6 +15696,9 @@ function doPost(e) {
         let records = JSON.parse(localStorage.getItem('trackedErrors') || '[]');
         records = records.filter(r => r.id !== id);
         localStorage.setItem('trackedErrors', JSON.stringify(records));
+        if (Array.isArray(cachedTrackedErrors)) {
+            cachedTrackedErrors = cachedTrackedErrors.filter(r => r.id !== id);
+        }
 
         try {
             const response = await fetch(GOOGLE_SHEETS_SCRIPT_URL, {
@@ -15589,8 +15719,8 @@ function doPost(e) {
         }
     }
 
-    // 5. Render Tracker Dashboard
-    async function renderErrorTracker() {
+    // 5. Render Tracker Dashboard (uses in-memory cache for instant filtering; pass forceRefresh=true to sync remote)
+    async function renderErrorTracker(forceRefresh = true) {
         const statsActive = document.getElementById('statsActiveErrors');
         const statsSolved = document.getElementById('statsSolvedErrors');
         const statsTotal = document.getElementById('statsTotalErrors');
@@ -15601,15 +15731,18 @@ function doPost(e) {
 
         if (!container) return;
 
-        // Display spinner while loading
-        container.innerHTML = `
-            <div class="empty-output-state">
-                <i class="fa-solid fa-spinner fa-spin placeholder-icon" style="color: var(--color-primary);"></i>
-                <p>Loading tracked errors list from database...</p>
-            </div>
-        `;
-
-        const errors = await fetchTrackedErrors();
+        let errors;
+        if (forceRefresh || !Array.isArray(cachedTrackedErrors)) {
+            container.innerHTML = `
+                <div class="empty-output-state">
+                    <i class="fa-solid fa-spinner fa-spin placeholder-icon" style="color: var(--color-primary);"></i>
+                    <p>Loading tracked errors list from database...</p>
+                </div>
+            `;
+            errors = await fetchTrackedErrors();
+        } else {
+            errors = cachedTrackedErrors;
+        }
         
         // Calculate counts
         const activeCount = errors.filter(e => !e.solved).length;
@@ -15661,7 +15794,9 @@ function doPost(e) {
             if (a.solved !== b.solved) {
                 return a.solved ? 1 : -1;
             }
-            return new Date(b.createdDate) - new Date(a.createdDate);
+            const tB = new Date(b.createdDate).getTime() || 0;
+            const tA = new Date(a.createdDate).getTime() || 0;
+            return tB - tA;
         });
 
         if (filtered.length === 0) {
@@ -15786,7 +15921,7 @@ function doPost(e) {
                     solveBtn.setAttribute('disabled', 'true');
                     solveBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i>';
                     await solveTrackedError(record.id);
-                    renderErrorTracker();
+                    renderErrorTracker(false);
                 });
             }
 
@@ -15809,7 +15944,7 @@ function doPost(e) {
                                 deleteBtn.setAttribute('disabled', 'true');
                                 deleteBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i>';
                                 await deleteTrackedError(record.id);
-                                renderErrorTracker();
+                                renderErrorTracker(false);
                             }
                         }
                     );
@@ -15830,18 +15965,18 @@ function doPost(e) {
     const clearDbBtn = document.getElementById('clearTrackerDbBtn');
 
     if (searchInput) {
-        searchInput.addEventListener('input', () => {
-            renderErrorTracker();
-        });
+        searchInput.addEventListener('input', debounce(() => {
+            renderErrorTracker(false);
+        }, 120));
     }
     if (statusFilter) {
         statusFilter.addEventListener('change', () => {
-            renderErrorTracker();
+            renderErrorTracker(false);
         });
     }
     if (sourceFilter) {
         sourceFilter.addEventListener('change', () => {
-            renderErrorTracker();
+            renderErrorTracker(false);
         });
     }
     if (clearDbBtn) {
@@ -15856,7 +15991,7 @@ function doPost(e) {
                         await clearTrackedErrorsDb();
                         clearDbBtn.removeAttribute('disabled');
                         clearDbBtn.innerHTML = '<i class="fa-solid fa-trash-can"></i> Clear History';
-                        renderErrorTracker();
+                        renderErrorTracker(false);
                     }
                 }
             );

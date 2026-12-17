@@ -13,7 +13,7 @@
     <!-- FontAwesome for beautiful icons -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <!-- Main Style Sheet -->
-    <link rel="stylesheet" href="styles.css?v=2.8">
+    <link rel="stylesheet" href="styles.css?v=2.9">
     
     <!-- Client-Side Libraries -->
     <!-- JSZip for Zip creation/extraction -->
@@ -98,8 +98,8 @@
                     <!-- Dropzone -->
                     <div class="dropzone" id="dropzone">
                         <input type="file" id="fileInput" multiple accept=".zip,.csv,.xlsx,.xls" class="file-input-hidden">
-                        <input type="file" id="zipInput" accept=".zip" class="file-input-hidden">
-                        <input type="file" id="folderInput" webkitdirectory directory multiple class="file-input-hidden">
+                        <input type="file" id="zipInput" accept=".zip" style="display: none;">
+                        <input type="file" id="folderInput" webkitdirectory directory multiple style="display: none;">
                         <div class="dropzone-content">
                             <div class="icon-wrapper">
                                 <i class="fa-solid fa-folder-open upload-icon"></i>
@@ -400,7 +400,7 @@
 
         <!-- Tab 3: Vendor Data Pane -->
         <div id="tab-vendor" class="tab-pane hidden-pane" style="max-width: 1100px; margin: 0 auto; padding: 1rem 0.5rem; width: 100%;">
-            <section class="panel" style="width: 100%; box-shadow: var(--card-shadow); border-radius: 16px; background: rgba(255, 255, 255, 0.7); backdrop-filter: blur(20px); border: 1px solid var(--border-color); padding: 1.5rem;">
+            <section class="panel" style="width: 100%; box-shadow: var(--card-shadow); border-radius: 16px; background: rgba(255, 255, 255, 0.92); border: 1px solid var(--border-color); padding: 1.5rem;">
                 <div class="panel-header" style="margin-bottom: 1.25rem;">
                     <h2 style="font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 1.4rem; color: var(--text-primary); display: flex; align-items: center; gap: 0.6rem;">
                         <i class="fa-solid fa-address-book text-purple"></i> Vendor Directory & Management
@@ -715,7 +715,7 @@
                             </div>
                         </div>
                         <div class="mini-dropzone" id="renDropzone" style="min-height: 90px; padding: 1rem 0.8rem;">
-                            <input type="file" id="renFileInput" multiple accept=".xlsx,.xls,.csv" class="file-input-hidden">
+                            <input type="file" id="renFileInput" multiple accept=".xlsx,.xls,.csv,.zip" class="file-input-hidden">
                             <div class="mini-dropzone-content">
                                 <i class="fa-solid fa-cloud-arrow-up upload-icon" style="font-size: 1.3rem;"></i>
                                 <span class="filename-display" id="renFileDisplay" style="font-size: 0.78rem;">Drop Column F Files / ZIP here</span>
@@ -740,7 +740,7 @@
                             </div>
                         </div>
                         <div class="mini-dropzone" id="renDropzoneG" style="min-height: 90px; padding: 1rem 0.8rem;">
-                            <input type="file" id="renFileInputG" multiple accept=".xlsx,.xls,.csv" class="file-input-hidden">
+                            <input type="file" id="renFileInputG" multiple accept=".xlsx,.xls,.csv,.zip" class="file-input-hidden">
                             <div class="mini-dropzone-content">
                                 <i class="fa-solid fa-cloud-arrow-up upload-icon" style="font-size: 1.3rem; color: #059669;"></i>
                                 <span class="filename-display" id="renFileDisplayG" style="font-size: 0.78rem;">Drop Column G Files / ZIP here</span>
@@ -1260,7 +1260,7 @@
 
         <!-- Tab 10: Error Tracker Pane -->
         <div id="tab-error-tracker" class="tab-pane hidden-pane" style="width: 100%;">
-            <section class="panel" style="width: 100%; box-shadow: var(--card-shadow); border-radius: 16px; background: rgba(255, 255, 255, 0.7); backdrop-filter: blur(20px); border: 1px solid var(--border-color); padding: 1.5rem;">
+            <section class="panel" style="width: 100%; box-shadow: var(--card-shadow); border-radius: 16px; background: rgba(255, 255, 255, 0.92); border: 1px solid var(--border-color); padding: 1.5rem;">
                 <div class="panel-header" style="margin-bottom: 1.25rem; display: flex; justify-content: space-between; align-items: center; width: 100%;">
                     <h2 style="font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 1.4rem; color: var(--text-primary); display: flex; align-items: center; gap: 0.6rem;">
                         <i class="fa-solid fa-list-check text-purple"></i> Error Dispute Tracker
@@ -1332,7 +1332,7 @@
     </div>
 
     <!-- Edit Prefix Code Modal -->
-    <div id="edit-prefix-modal" class="modal-overlay" style="display: none; z-index: 99999;">
+    <div id="edit-prefix-modal" class="modal-overlay" style="display: none; z-index: 1000005;">
         <div class="modal-card glass" style="max-width: 440px; border-radius: 16px; padding: 1.25rem;">
             <div style="display: flex; justify-content: space-between; align-items: center; padding-bottom: 0.75rem; border-bottom: 1px solid var(--panel-border, #e2e8f0);">
                 <h3 id="edit-prefix-title" style="font-size: 0.95rem; font-weight: 700; color: var(--text-primary); margin: 0; display: flex; align-items: center; gap: 6px;">
@@ -1855,7 +1855,7 @@
     </div>
 
     <!-- Ajio Error Date Range Party Selector Modal -->
-    <div id="ae-party-select-modal" class="modal-overlay" style="display: none; z-index: 99999;">
+    <div id="ae-party-select-modal" class="modal-overlay" style="display: none; z-index: 1000005;">
         <div class="modal-card glass" style="max-width: 540px; width: 95%; border-radius: 16px; padding: 1.25rem; max-height: 85vh; display: flex; flex-direction: column;">
             <!-- Modal Header -->
             <div style="display: flex; justify-content: space-between; align-items: center; padding-bottom: 0.75rem; border-bottom: 1px solid var(--border-color);">
@@ -1903,6 +1903,6 @@
     </div>
 
     <!-- Custom JS Logic -->
-    <script src="app.js?v=5.9"></script>
+    <script src="app.js?v=6.0"></script>
 </body>
 </html>
